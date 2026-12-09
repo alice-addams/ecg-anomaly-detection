@@ -1,0 +1,7 @@
+# хост: GUI и тесты (сервисы собираются из requirements-backend.txt / requirements-model.txt)
+-r requirements-backend.txt
+-r requirements-model.txt
+PySide6==6.8.1
+requests==2.32.3
+pytest==8.3.5
+pyyaml==6.0.2

@@ -1,0 +1,5 @@
+# Для локального теста БД: cp docker-compose.override.example.yml docker-compose.override.yml
+services:
+  postgres:
+    ports:
+      - "5432:5432"

@@ -5,7 +5,8 @@ import pandas as pd
 from src.utils.logging_setup import setup_logging
 
 log = setup_logging("backend")
-COLS = ["p1", "p2", "p3", "p4", "p5", "p6"]
+COLS = ["p1", "p2", "p3", "p4", "p5", "p6"]                          # имена в БД
+SRC_COLS = ["K_p", "K_n", "B", "std_K_p", "std_K_n", "std_B"]        # заголовки в CSV (по порядку p1..p6)
 
 
 def signal_type(filename):
@@ -15,11 +16,15 @@ def signal_type(filename):
 
 
 def read_csv(src):
-    """Читает CSV (первая строка - заголовок). Нечисловые значения и не 6 столбцов -> ValueError.
+    """Читает CSV: столбцов может быть 6 и больше, берутся только SRC_COLS (по заголовкам, порядок
+    в файле не важен). Нечисловые значения в этих столбцах -> ValueError.
     Индекс = исходный номер строки данных (с 1)."""
-    df = pd.read_csv(src, dtype=float, skip_blank_lines=False)
-    if df.shape[1] != 6:
-        raise ValueError(f"ожидается 6 столбцов, получено {df.shape[1]}")
+    df = pd.read_csv(src, usecols=lambda c: c.strip() in SRC_COLS, dtype=float, skip_blank_lines=False)
+    df.columns = [c.strip() for c in df.columns]
+    missing = [c for c in SRC_COLS if c not in df.columns]
+    if missing:
+        raise ValueError(f"нет столбцов с заголовками: {', '.join(missing)}")
+    df = df[SRC_COLS]
     df.columns = COLS
     df.index = range(1, len(df) + 1)
     return df

@@ -102,8 +102,8 @@ def export(run_id: int):
     rows = db.q("SELECT row_num,p1,p2,p3,p4,p5,p6,class,score FROM run_results "
                 "WHERE run_id = :id ORDER BY row_num", id=run_id)
     buf = io.StringIO()
-    wr = csv.DictWriter(buf, fieldnames=["row_num", "p1", "p2", "p3", "p4", "p5", "p6", "class", "score"])
-    wr.writeheader()
-    wr.writerows(rows)
+    wr = csv.writer(buf)
+    wr.writerow(["row_num", "K_p", "K_n", "B", "std_K_p", "std_K_n", "std_B", "class", "score"])
+    wr.writerows([list(r.values()) for r in rows])
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": f"attachment; filename=run_{run_id}.csv"})

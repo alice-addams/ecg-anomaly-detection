@@ -278,7 +278,7 @@ class CalcTab(QWidget):
         self.b_export.clicked.connect(self.export)
         self.summary = QLabel("нет данных")
         self.summary.setWordWrap(True)
-        self.table = make_table(["№", "p1", "p2", "p3", "p4", "p5", "p6", "Класс", "Score"])
+        self.table = make_table(["№", "K_p", "K_n", "B", "std_K_p", "std_K_n", "std_B", "Класс", "Score"])        
         lay = QVBoxLayout(self)
         lay.addLayout(hbox(QLabel("Модель:"), self.model, QLabel("Файл:"), self.file,
                            QLabel("Пауза:"), self.pause_ms, None))

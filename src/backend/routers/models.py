@@ -25,7 +25,7 @@ def _fail(model_id, seed, error):
     _update(model_id, {"status": "failed", "seed": seed, "error": error})
 
 
-def watch(model_id, name, seed):
+def watch(model_id, name, seed, extra):
     """Фоновый поток: раз в секунду опрашивает сервис и по окончании записывает результат в БД."""
     url, fails = SERVICES[name], 0
     while True:
@@ -44,7 +44,7 @@ def watch(model_id, name, seed):
             return _fail(model_id, seed, st.get("error", "неизвестная ошибка"))
         if st["status"] == "finished":
             _update(model_id, {"status": "finished", "seed": seed, "hyperparams": st["params"],
-                               "cv": st["cv"], "metrics": st["metrics"]}, st["thresholds"])
+                               "cv": st["cv"], "metrics": st["metrics"], **extra}, st["thresholds"])
             log.info("Обучение завершено: model_id=%d, модель=%s", model_id, name)
             return
 
@@ -53,7 +53,7 @@ def watch(model_id, name, seed):
 def train(req: TrainRequest):
     if req.model_name not in SERVICES:
         raise HTTPException(422, f"model_name: одно из {list(SERVICES)}")
-    files = db.q("SELECT id, signal_type FROM files ORDER BY id")
+    files = db.q("SELECT id, filename, signal_type FROM files ORDER BY id")
     ctrl = [f["id"] for f in files if f["signal_type"] == "CTRL"]
     arrh = [f["id"] for f in files if f["signal_type"] == "ARRH"]
     if len(ctrl) < 5 or len(arrh) < 4:
@@ -62,6 +62,10 @@ def train(req: TrainRequest):
 
     split = split_files(ctrl, arrh, req.seed)
     db.ex("UPDATE files SET split = :s WHERE id = :id", many=[{"s": s, "id": i} for i, s in split.items()])
+    names = {"train": [], "valid": [], "test": []}               # имена файлов по выборкам - для резюме в GUI
+    for f in files:
+        names[split[f["id"]]].append(f["filename"])
+    extra = {"files": names, "percentiles": req.percentiles}
     payload = {"model_id": None, "seed": req.seed, "n_iter": req.n_iter, "params": req.params,
                "percentiles": req.percentiles,
                "files": [{"id": f["id"], "signal_type": f["signal_type"], "split": split[f["id"]],
@@ -79,7 +83,7 @@ def train(req: TrainRequest):
         db.delete_model(model_id)
         log.error("Сервис %s отклонил обучение: %s %s", req.model_name, r.status_code, r.text[:200])
         raise HTTPException(409 if r.status_code == 409 else 502, r.text[:500])
-    threading.Thread(target=watch, args=(model_id, req.model_name, req.seed), daemon=True).start()
+    threading.Thread(target=watch, args=(model_id, req.model_name, req.seed, extra), daemon=True).start()
     return {"model_id": model_id, "status": "training"}
 
 @router.get("")

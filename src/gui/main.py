@@ -5,10 +5,10 @@ import os
 import sys
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QFontDatabase
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget,
+                               QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from src.gui import api, helpers
@@ -52,6 +52,7 @@ class DataTab(QWidget):
     def __init__(self, win):
         super().__init__()
         self.win = win
+        self.names = {}                                  # {file_id: имя файла}
         self.thr = QDoubleSpinBox()
         self.thr.setRange(0, 100)
         self.thr.setValue(20)
@@ -112,6 +113,7 @@ class DataTab(QWidget):
         run_async(api.files, on_ok=self.fill, on_fail=self.win.status_error)
 
     def fill(self, files):
+        self.names = {f["id"]: f["filename"] for f in files}
         fill_table(self.table, [[f["id"], f["filename"], f["signal_type"], f["split"] or "-", f["row_count"]]
                                 for f in files])
         self.win.calc.set_files(files)
@@ -148,12 +150,25 @@ class TrainTab(QWidget):
         self.btn.clicked.connect(self.start)
         self.bar = QProgressBar()
         self.status = QLabel("Готово к обучению")
-        self.table = make_table(["ID", "Модель", "Статус", "Seed", "CV ROC-AUC", "Valid ROC-AUC",
-                                 "Test ROC-AUC", "FPR строк (test)", "Матрица ошибок (test)"])
+        self.table = make_table(["ID", "Модель", "Статус", "Seed", "CV ROC-AUC", "Valid ROC-AUC", "Test ROC-AUC"])
         self.table.itemSelectionChanged.connect(self.show_detail)
         self.detail = QPlainTextEdit()
         self.detail.setReadOnly(True)
+        self.summary = QPlainTextEdit()                  # резюме обучения выбранной модели (справа от таблицы)
+        self.summary.setReadOnly(True)
+        self.summary.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.summary.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
+                                             | Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        self.summary.setPlaceholderText("Выберите модель в таблице слева")
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(self.table)
+        splitter.addWidget(self.summary)
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 3)
         b_ref, b_del, b_save = QPushButton("Обновить"), QPushButton("Удалить"), QPushButton("Сохранить описание...")
+        b_copy = QPushButton("Копировать резюме")
+        b_copy.clicked.connect(self.copy_summary)
         b_ref.clicked.connect(self.refresh)
         b_del.clicked.connect(self.delete)
         b_save.clicked.connect(self.save)
@@ -164,9 +179,9 @@ class TrainTab(QWidget):
         lay.addWidget(self.params)
         lay.addLayout(hbox(self.btn, self.bar))
         lay.addWidget(self.status)
-        lay.addLayout(hbox(QLabel("Модели и метрики:"), None, b_ref, b_del, b_save))
-        lay.addWidget(self.table)
-        lay.addWidget(self.detail)
+        lay.addLayout(hbox(QLabel("Модели и метрики:"), None, b_copy, b_ref, b_del, b_save))
+        lay.addWidget(splitter, 3)
+        lay.addWidget(self.detail, 1)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
 
@@ -224,12 +239,21 @@ class TrainTab(QWidget):
 
     def fill(self, models):
         self.models = models
+        sel = selected_id(self.table)                    # запомнить выбор, чтобы резюме не пропадало при обновлении
         fill_table(self.table, [helpers.model_row(m) for m in models])
+        for r in range(self.table.rowCount()):
+            if sel is not None and int(self.table.item(r, 0).text()) == sel:
+                self.table.selectRow(r)
+                break
         self.win.calc.set_models(models)
         if models and any((m.get("params") or {}).get("status") == "training" for m in models) and not self.timer.isActive():
             self.model_id = [m["id"] for m in models if (m.get("params") or {}).get("status") == "training"][-1]
             self.btn.setEnabled(False)
             self.timer.start(1500)
+
+    def copy_summary(self):
+        QApplication.clipboard().setText(self.summary.toPlainText())
+        self.win.statusBar().showMessage("Резюме скопировано в буфер обмена", 3000)
 
     def current(self):
         i = selected_id(self.table)
@@ -238,6 +262,7 @@ class TrainTab(QWidget):
     def show_detail(self):
         m = self.current()
         self.detail.setPlainText(json.dumps(m, indent=1, ensure_ascii=False, default=str) if m else "")
+        self.summary.setPlainText(helpers.model_summary(m, self.win.data.names) if m else "")
 
     def delete(self):
         m = self.current()
@@ -278,7 +303,7 @@ class CalcTab(QWidget):
         self.b_export.clicked.connect(self.export)
         self.summary = QLabel("нет данных")
         self.summary.setWordWrap(True)
-        self.table = make_table(["№", "K_p", "K_n", "B", "std_K_p", "std_K_n", "std_B", "Класс", "Score"])        
+        self.table = make_table(["№", "K_p", "K_n", "B", "std_K_p", "std_K_n", "std_B", "Класс", "Score"])
         lay = QVBoxLayout(self)
         lay.addLayout(hbox(QLabel("Модель:"), self.model, QLabel("Файл:"), self.file,
                            QLabel("Пауза:"), self.pause_ms, None))

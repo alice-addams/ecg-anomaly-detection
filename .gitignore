@@ -8,6 +8,7 @@ logs/*
 storage/*
 !storage/.gitkeep
 data/raw/*
+data/processed/*
 !data/raw/.gitkeep
 .ipynb_checkpoints/
 docker-compose.override.yml
